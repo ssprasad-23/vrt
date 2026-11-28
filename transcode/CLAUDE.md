@@ -35,6 +35,8 @@ Headless SQS worker using ES modules (`"type": "module"`) — no HTTP server, no
 
 **Auth**: none. The service isn't behind the `gateway` and takes no client requests; a queue message is assumed to come from a trusted internal producer (the `upload` service).
 
+**Moderation**: right after the frames are uploaded, `runTranscodeJob`'s `onFrames(keys)` callback sends `{ job_id: videoId, bucket, keys }` (`sendModerationJob`, `src/sqs/outgoing.js`) to `MODERATION_JOBS_QUEUE_URL`, which is required at startup. Encoding doesn't wait for the verdict. A failed send fails the job and the retry resends it. Jobs resumed with outputs already saved send nothing.
+
 ## Where things live
 
 - SQS client config → `src/config/sqsConfig.js`

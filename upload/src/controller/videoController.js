@@ -14,6 +14,23 @@ const handleResponse = (res, status, message, data=null) => {
 }
 
 
+// Why a video was rejected by moderation, in words the app can show its owner.
+const MODERATION_FAILURE_REASONS = {
+    fail: "Video didn't pass our content guidelines",
+    error: "Video couldn't be checked",
+}
+
+// The status the owner sees: pending | uploaded (processing) | ready | failed. Combines the
+// encoding status with moderation, so a video is only 'ready' once it's also passed.
+const toOwnerStatus = video => {
+    if (video.status === 'failed') return { status: 'failed', failureReason: video.failure_reason }
+    const rejection = MODERATION_FAILURE_REASONS[video.moderation_status]
+    if (rejection) return { status: 'failed', failureReason: rejection }
+    const inReview = video.status === 'ready' && video.moderation_status !== 'pass'
+    return { status: inReview ? 'uploaded' : video.status, failureReason: video.failure_reason }
+}
+
+
 // POST /videos/upload-init
 const DEFAULT_CONTENT_TYPE = 'video/mp4'
 
@@ -112,8 +129,7 @@ export const getVideoStatus = async (req, res, next) => {
         }
         handleResponse(res, 200, "Video status", {
             videoId: video.video_id,
-            status: video.status,
-            failureReason: video.failure_reason,
+            ...toOwnerStatus(video),
         })
     } catch (err) {
         next(err)
@@ -131,16 +147,19 @@ export const listMyVideos = async (req, res, next) => {
     try {
         const videos = await findVideosByUser(req.user.userId)
         handleResponse(res, 200, "Your videos", {
-            videos: videos.map(video => ({
-                videoId: video.video_id,
-                description: video.description,
-                category: video.category,
-                status: video.status,
-                failureReason: video.failure_reason,
-                createdAt: video.created_at,
-                h264Key: video.h264_s3_key,
-                thumbnailKey: video.h264_s3_key ? buildThumbnailKey(video.video_id) : null,
-            })),
+            videos: videos.map(video => {
+                // no links to a video moderation rejected
+                const h264Key = MODERATION_FAILURE_REASONS[video.moderation_status] ? null : video.h264_s3_key
+                return {
+                    videoId: video.video_id,
+                    description: video.description,
+                    category: video.category,
+                    ...toOwnerStatus(video),
+                    createdAt: video.created_at,
+                    h264Key,
+                    thumbnailKey: h264Key ? buildThumbnailKey(video.video_id) : null,
+                }
+            }),
         })
     } catch (err) {
         next(err)
@@ -181,7 +200,7 @@ export const reportVideo = async (req, res, next) => {
     }
     try {
         const video = await findVideoById(req.params.id)
-        if (!video || video.status !== 'ready') {
+        if (!video || video.status !== 'ready' || video.moderation_status !== 'pass') {
             return handleResponse(res, 404, "Video not found")
         }
         if (video.user_id === req.user.userId) {

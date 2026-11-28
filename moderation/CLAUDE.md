@@ -18,4 +18,4 @@ npm test               # pytest with moto and a stub detector
 
 Headless Python SQS worker: no HTTP server, no database. Folder structure mirrors `transcode` (`server.py`, `src/config`, `src/sqs`, `src/services`, `src/utility`, `scripts`). The message contract, label policy, threshold tuning and production notes are in `README.md`.
 
-Nothing in the app sends jobs yet: `transcode` does not publish to `moderation-jobs`, and nothing consumes `moderation-results`.
+**Flow**: `transcode` sends `{ job_id: videoId, bucket: 'media', keys }` after uploading a video's frames; `upload` consumes `moderation-results` and saves `videos.moderation_status`. A job with neither `keys` nor `prefix` is an error, and a frame that can't be decoded makes the job an error unless another frame already failed it. A repeated `job_id` is skipped while the process remembers it (no result is resent).

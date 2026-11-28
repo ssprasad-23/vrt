@@ -38,3 +38,5 @@ Express 5 REST API using ES modules (`"type": "module"`). Structure mirrors the 
 
 - No index backing the feed query yet — fine at current size; at scale add `CREATE INDEX ON videos (created_at DESC, video_id DESC) WHERE h264_s3_key IS NOT NULL` in upload's schema.
 - No usernames/avatars/likes: the auth DB is separate, so the client shows `user{userId}` and zero counts.
+
+**Moderation**: the feed query also requires `videos.moderation_status = 'pass'`. The column is added by the `upload` service, so `upload` must have started once against the database.

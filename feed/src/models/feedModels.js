@@ -1,7 +1,7 @@
 import pool from '../config/configDB.js'
 
 // One page of the feed, newest first. Only videos whose H.264 encode is done (h264_s3_key set)
-// are returned: H.264 plays on every device, while AV1 (av1_s3_key, may still be encoding)
+// that passed moderation are returned: H.264 plays on every device, while AV1 (av1_s3_key, may still be encoding)
 // needs a hardware AV1 decoder.
 //
 // Keyset pagination on (created_at, video_id): the cursor is the last row of the
@@ -15,6 +15,7 @@ import pool from '../config/configDB.js'
 export const getFeedPage = async (limit, cursor, viewerId) => {
     const params = [limit, viewerId]
     let where = `h264_s3_key IS NOT NULL
+           AND moderation_status = 'pass'
            AND NOT EXISTS (
                SELECT 1 FROM user_blocks b
                WHERE b.blocker_id = $2 AND b.blocked_id = videos.user_id

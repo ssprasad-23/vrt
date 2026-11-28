@@ -148,7 +148,7 @@ def main() -> None:
     for n, f in enumerate(files, 1):
         progress(n - 1, len(files), start, f.name) if n == 1 else None
         data = f.read_bytes()
-        dets = detector.detect_batch([data])[0]
+        dets = detector.detect_batch([data])[0] or []
         img = decode_image(data)
         h, w = img.shape[:2] if img is not None else (0, 0)
         agg = VideoAggregate()

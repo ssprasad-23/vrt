@@ -1,10 +1,10 @@
 import { Consumer } from 'sqs-consumer';
-import { sqsClient, TRANSCODE_QUEUE_URL, TRANSCODE_COMPLETED_QUEUE_URL } from '../config/sqsConfig.js';
+import { sqsClient, TRANSCODE_QUEUE_URL, TRANSCODE_COMPLETED_QUEUE_URL, MODERATION_JOBS_QUEUE_URL } from '../config/sqsConfig.js';
 import { ensureTranscodeJob, runTranscodeJob, missingOutputs } from '../services/transcodeService.js';
 import { markTranscodeCompleted } from '../models/transcodeModels.js';
 import { log, logError } from '../utility/logger.js';
 import { MEDIA_BUCKET, ORIGINAL_BUCKET, getObjectSize } from '../utility/s3.js';
-import { sendTranscodeCompleted, sendTranscodeFailed } from './outgoing.js';
+import { sendTranscodeCompleted, sendTranscodeFailed, sendModerationJob } from './outgoing.js';
 import { PermanentTranscodeError } from '../utility/errors.js';
 
 // Lease held on an in-flight message. ffmpeg encodes can run for minutes, so the
@@ -92,8 +92,12 @@ async function handleJob(message) {
     // each output is reported the moment it's saved, so H.264 reaches the feed before AV1 finishes.
     // If a send fails the handler throws, SQS redelivers, and the resend loop above covers it —
     // outputs already saved are not re-encoded.
-    const { sourceBytes, encodedBytes } = await runTranscodeJob(videoId, (codec, outputKey, sizeBytes) =>
-      sendTranscodeCompleted(videoId, codec, outputKey, sizeBytes)
+    // Moderation is queued as soon as the frames are up and runs alongside the encodes; a failed
+    // send fails the job, and the retry sends it again since no output is saved yet.
+    const { sourceBytes, encodedBytes } = await runTranscodeJob(
+      videoId,
+      (codec, outputKey, sizeBytes) => sendTranscodeCompleted(videoId, codec, outputKey, sizeBytes),
+      (frameKeys) => sendModerationJob(videoId, frameKeys),
     );
     const summary = Object.entries(encodedBytes).map(([codec, bytes]) => `${codec} ${formatMb(bytes)}`).join(', ');
     deleteNotes.set(message.MessageId, `${videoId} SQS delete: transcode job processed (original ${formatMb(sourceBytes)} -> ${summary})`);
@@ -114,6 +118,10 @@ export function startTranscodeJobConsumer() {
   }
   if (!TRANSCODE_COMPLETED_QUEUE_URL) {
     throw new Error('TRANSCODE_COMPLETED_QUEUE_URL not set — nowhere to report finished encodes to the upload service');
+  }
+
+  if (!MODERATION_JOBS_QUEUE_URL) {
+    throw new Error('MODERATION_JOBS_QUEUE_URL not set — new videos could never pass moderation');
   }
 
   const consumer = Consumer.create({

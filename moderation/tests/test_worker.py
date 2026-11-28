@@ -20,6 +20,9 @@ class StubDetector:
         out = []
         for b in images:
             text = b.decode()
+            if text == "broken":  # stands in for bytes that aren't an image
+                out.append(None)
+                continue
             if ":" in text:
                 label, score = text.split(":")
                 out.append([{"class": label, "score": float(score), "box": [1, 2, 3, 4]}])
@@ -129,3 +132,33 @@ def test_invalid_message_dropped(env):
     [r] = get_results(sqs, settings)
     assert r == {"job_id": "bad", "verdict": "error", "error": "invalid message"}
     assert queue_count(sqs, settings.jobs_queue_url) == 0
+
+
+@pytest.mark.parametrize("job", [{}, {"keys": []}, {"prefix": ""}])
+def test_job_without_frames_never_scans_bucket(env, job):
+    settings, s3, sqs = env
+    put_frames(s3, "other/", ["none"])
+    settings.max_receive_count = 1  # first failure is final, so the error is reported
+    send_job(sqs, settings, job_id="empty", bucket="frames", **job)
+    det = StubDetector()
+
+    Worker(settings, det, sqs, s3).poll_once()
+
+    [r] = get_results(sqs, settings)
+    assert r["verdict"] == "error" and det.calls == 0
+
+
+@pytest.mark.parametrize("frames,verdict", [
+    (["none", "broken"], "error"),
+    (["broken", "FEMALE_GENITALIA_EXPOSED:0.92"], "fail"),
+])
+def test_unreadable_frame_cannot_pass(env, frames, verdict):
+    settings, s3, sqs = env
+    put_frames(s3, "vid5/", frames)
+    settings.max_receive_count = 1
+    send_job(sqs, settings, job_id="vid5", bucket="frames", prefix="vid5/")
+
+    Worker(settings, StubDetector(), sqs, s3).poll_once()
+
+    [r] = get_results(sqs, settings)
+    assert r["verdict"] == verdict

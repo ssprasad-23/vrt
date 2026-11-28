@@ -1,6 +1,6 @@
 import { Consumer } from 'sqs-consumer';
-import { sqsClient, TRANSCODE_COMPLETED_QUEUE_URL } from '../config/sqsConfig.js';
-import { setEncodedKey, markVideoFailed, ENCODED_KEY_COLUMNS } from '../models/videoModels.js';
+import { sqsClient, TRANSCODE_COMPLETED_QUEUE_URL, MODERATION_RESULTS_QUEUE_URL } from '../config/sqsConfig.js';
+import { setEncodedKey, markVideoFailed, setModerationResult, ENCODED_KEY_COLUMNS } from '../models/videoModels.js';
 import { log, logError } from '../utility/logger.js';
 
 // Consumes { videoId, status: 'failed', reason } when a video can't be encoded, and
@@ -70,5 +70,57 @@ export function startTranscodeCompletedConsumer() {
 
   consumer.start();
   log(`Listening for finished encodes on SQS queue ${TRANSCODE_COMPLETED_QUEUE_URL}`);
+  return consumer;
+}
+
+const MODERATION_VERDICTS = ['pass', 'fail', 'error'];
+
+// Consumes { job_id, verdict, ... } messages from the moderation service (job_id is the videoId)
+// and saves the verdict on the video. Acking rules match processMessage above.
+async function processModerationResult(message) {
+  let payload;
+  try {
+    payload = JSON.parse(message.Body);
+  } catch {
+    throw new Error(`Bad moderation result (MessageId=${message.MessageId}): body is not valid JSON`);
+  }
+
+  const { job_id: videoId, verdict } = payload;
+  if (!videoId || !MODERATION_VERDICTS.includes(verdict)) {
+    // e.g. the error for an unreadable job message, which may have no job_id — nothing to update
+    logError(`Moderation result without a usable job_id/verdict (job_id=${videoId}, verdict=${verdict}), ignoring`);
+    return;
+  }
+
+  const video = await setModerationResult(videoId, verdict, payload);
+  if (!video) {
+    logError(`Moderation ${verdict} for videoId=${videoId} ignored (no such video, or already decided)`);
+    return;
+  }
+  log(`${videoId} SQS received: moderation ${verdict}${payload.error ? ` — ${payload.error}` : ''}`);
+}
+
+export function startModerationResultsConsumer() {
+  if (!MODERATION_RESULTS_QUEUE_URL) {
+    throw new Error('MODERATION_RESULTS_QUEUE_URL not set — new videos would never pass moderation');
+  }
+
+  const consumer = Consumer.create({
+    queueUrl: MODERATION_RESULTS_QUEUE_URL,
+    sqs: sqsClient,
+    handleMessage: processModerationResult,
+    waitTimeSeconds: 20, // long polling
+  });
+
+  consumer.on('processing_error', (err) => {
+    logError('Moderation result processing error:', err.cause?.message ?? err.message);
+  });
+
+  consumer.on('error', (err) => {
+    logError('Moderation SQS consumer error:', err.message);
+  });
+
+  consumer.start();
+  log(`Listening for moderation results on SQS queue ${MODERATION_RESULTS_QUEUE_URL}`);
   return consumer;
 }

@@ -40,6 +40,7 @@ def max_scores(detector: Detector, images: list[bytes], batch: int = 16) -> tupl
     t0 = time.perf_counter()
     for i in range(0, len(images), batch):
         for dets in detector.detect_batch(images[i:i + batch]):
+            dets = dets or []  # undecodable image
             for label in TARGET_LABELS:
                 per_label[label].append(max((d["score"] for d in dets if d["class"] == label), default=0.0))
     ms_per_frame = (time.perf_counter() - t0) * 1000 / max(len(images), 1)

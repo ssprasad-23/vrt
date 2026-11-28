@@ -45,14 +45,14 @@ class Detector:
             log.info("Loading bundled NudeNet 320n model")
             self._model = NudeDetector()
 
-    def detect_batch(self, images: list[bytes]) -> list[list[dict]]:
+    def detect_batch(self, images: list[bytes]) -> list[list[dict] | None]:
         """Returns one list of {class, score, box:[x,y,w,h]} per input image.
 
-        Undecodable images return an empty list.
+        Undecodable images return None: they weren't checked, which isn't the same as clean.
         """
         decoded = [decode_image(b) for b in images]
         valid_idx = [i for i, img in enumerate(decoded) if img is not None]
-        results: list[list[dict]] = [[] for _ in images]
+        results: list[list[dict] | None] = [None for _ in images]
         if not valid_idx:
             return results
         batch = [decoded[i] for i in valid_idx]

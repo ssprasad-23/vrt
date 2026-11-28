@@ -48,11 +48,15 @@ async function extractFrames(inputPath, outputDir, timestamps) {
 }
 
 // Extracts one random frame per 10s window of the source and uploads each to the media
-// bucket as {videoId}/frames/{videoId}_frame001.jpg. Scratch JPEGs go in jobDir, which the
-// caller cleans up.
+// bucket as {videoId}/frames/{videoId}_frame001.jpg. Resolves with the uploaded keys. Scratch
+// JPEGs go in jobDir, which the caller cleans up.
 export async function extractAndUploadFrames(videoId, inputPath, jobDir, duration) {
   const frames = await extractFrames(inputPath, jobDir, pickFrameTimestamps(duration));
+  const keys = [];
   for (const frame of frames) {
-    await uploadFileToS3(MEDIA_BUCKET, buildFrameKey(videoId, frame.index), frame.path, 'image/jpeg');
+    const key = buildFrameKey(videoId, frame.index);
+    await uploadFileToS3(MEDIA_BUCKET, key, frame.path, 'image/jpeg');
+    keys.push(key);
   }
+  return keys;
 }

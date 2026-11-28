@@ -19,3 +19,6 @@ export const TRANSCODE_QUEUE_URL = process.env.TRANSCODE_QUEUE_URL;
 // Full URL of the queue this service reports finished encodes to, as { videoId, codec, outputKey }
 // (one message per output). The upload service listens on it and saves outputKey on its videos row.
 export const TRANSCODE_COMPLETED_QUEUE_URL = process.env.TRANSCODE_COMPLETED_QUEUE_URL;
+
+// Full URL of the moderation service's job queue; one { job_id, bucket, keys } message per video.
+export const MODERATION_JOBS_QUEUE_URL = process.env.MODERATION_JOBS_QUEUE_URL;
