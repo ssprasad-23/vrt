@@ -1,0 +1,12 @@
+models/*.onnx
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+test_images/*
+!test_images/.gitkeep
+results/
+pass/
+failed/

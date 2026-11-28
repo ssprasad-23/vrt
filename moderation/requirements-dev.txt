@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+watchfiles>=0.21   # auto-reload for `npm run dev`
+moto[s3,sqs]>=5
