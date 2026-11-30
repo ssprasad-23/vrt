@@ -19,7 +19,7 @@ export const findVideoById = async (videoId) => {
 // The owner's uploads, newest first, for the My Videos screen.
 export const findVideosByUser = async (userId, limit = 100) => {
     const result = await pool.query(
-        `SELECT video_id, description, category, status, failure_reason, h264_s3_key, created_at
+        `SELECT video_id, description, category, status, failure_reason, moderation_status, h264_s3_key, created_at
          FROM videos
          WHERE user_id = $1
          ORDER BY created_at DESC
@@ -93,4 +93,19 @@ export const setEncodedKey = async (videoId, codec, key, sizeMb) => {
         [videoId, key, sizeMb, codec === 'h264']
     )
     return result.rows[0]
+}
+
+// Saves the moderation service's verdict ('pass', 'fail' or 'error') and full result. 'fail' is
+// final, and 'error' only replaces 'pending', so a late or repeated message can't undo a verdict.
+// Returns undefined if there's no such video or the verdict was ignored.
+export const setModerationResult = async (videoId, verdict, result) => {
+    const updated = await pool.query(
+        `UPDATE videos
+         SET moderation_status = $2::varchar, moderation_result = $3, moderated_at = now()
+         WHERE video_id = $1 AND moderation_status <> 'fail'
+           AND ($2::varchar <> 'error' OR moderation_status = 'pending')
+         RETURNING *`,
+        [videoId, verdict, JSON.stringify(result)]
+    )
+    return updated.rows[0]
 }

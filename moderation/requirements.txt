@@ -1,0 +1,9 @@
+# Never compile these from source (opencv source build takes 30-90 min)
+--only-binary=opencv-python-headless,onnxruntime,numpy
+nudenet>=3.4,<4
+onnxruntime>=1.17
+opencv-python-headless>=4.8,<5
+numpy>=1.24
+boto3>=1.34
+pydantic>=2.5
+pydantic-settings>=2.1

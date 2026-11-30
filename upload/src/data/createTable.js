@@ -24,6 +24,7 @@ export default async function initDb() {
   } else {
     log("Videos table already exists");
     await migrateEncodedKeys();
+    await migrateModeration();
   }
 
   // video_reports references videos, so it's created after it. All IF NOT EXISTS, so it's safe
@@ -60,4 +61,26 @@ async function migrateEncodedKeys() {
 
   // videos encoded before the 'ready' status existed stayed 'uploaded' even once playable
   await db.query(`UPDATE videos SET status = 'ready' WHERE status = 'uploaded' AND h264_s3_key IS NOT NULL`);
+}
+
+// Adds the moderation columns. Videos that already exist are marked 'pass' (they were never
+// checked) so they stay visible; new rows start 'pending'. The backfill only happens when the
+// column is first added, and both statements run in one transaction (a multi-statement query).
+async function migrateModeration() {
+  const column = await db.query(`
+    SELECT EXISTS (
+      SELECT FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'videos' AND column_name = 'moderation_status'
+    );
+  `);
+  if (column.rows[0].exists) return;
+
+  await db.query(`
+    ALTER TABLE videos
+      ADD COLUMN moderation_status VARCHAR(20) NOT NULL DEFAULT 'pass',
+      ADD COLUMN moderation_result JSONB,
+      ADD COLUMN moderated_at TIMESTAMPTZ;
+    ALTER TABLE videos ALTER COLUMN moderation_status SET DEFAULT 'pending';
+  `);
+  log("Added videos moderation columns, existing videos marked as passed");
 }

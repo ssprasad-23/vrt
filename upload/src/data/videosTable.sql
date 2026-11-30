@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS videos (
     -- or failed (failure_reason says why, in words the app can show the user)
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     failure_reason TEXT,
+    -- frame moderation, separate from status because the verdict can arrive before or after the
+    -- encodes: pending -> pass / fail / error (couldn't be checked). Only 'pass' is shown to others.
+    -- moderation_result is the moderation service's whole message.
+    moderation_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    moderation_result JSONB,
+    moderated_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     uploaded_at TIMESTAMPTZ

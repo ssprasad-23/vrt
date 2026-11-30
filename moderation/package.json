@@ -1,0 +1,12 @@
+{
+  "name": "video_moderation",
+  "version": "1.0.0",
+  "main": "server.py",
+  "scripts": {
+    "setup": "python3.13 -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt && ./scripts/download_model.sh",
+    "setup:queues": ".venv/bin/python -m scripts.setup_queues",
+    "start": ".venv/bin/python server.py",
+    "dev": ".venv/bin/python -m watchfiles --filter python '.venv/bin/python server.py' server.py src",
+    "test": ".venv/bin/python -m pytest -q"
+  }
+}

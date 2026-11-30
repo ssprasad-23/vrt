@@ -57,6 +57,8 @@ Full step-by-step tables live in `UPLOAD_FLOW.md`.
 
 **Consumes** `{ "videoId", "codec", "outputKey" }` from `TRANSCODE_COMPLETED_QUEUE_URL` (ElasticMQ queue `av1-transcode-completed`), sent by the transcode worker once per output as each finishes (`codec` `h264` first, then `av1`). `src/sqs/incoming.js` (started in `server.js` after `initDb()`) saves `outputKey` in that codec's column via `setEncodedKey` (`videoModels.js`), which maps codec → column through the `ENCODED_KEY_COLUMNS` whitelist so message content never reaches the SQL. An unknown codec is logged and acked; a message with no `codec` (old format) is treated as `av1`. SQS client in `src/config/sqsConfig.js` (`SQS_ENDPOINT` points it at ElasticMQ locally).
 
+**Moderation** (`videos.moderation_status`: `pending` → `pass`/`fail`/`error`, plus `moderation_result` and `moderated_at`): `startModerationResultsConsumer()` (`src/sqs/incoming.js`) reads `{ job_id, verdict, ... }` from `MODERATION_RESULTS_QUEUE_URL` (required at startup) and calls `setModerationResult` (`fail` is final; `error` only replaces `pending`). `toOwnerStatus` (`videoController.js`) folds it into the status the app sees: `fail`/`error` show as `failed` with a reason and no media links, and a `ready` video still `pending` shows as `uploaded`. Reporting requires `pass`. The delete guard uses the stored `status`. `createTable.js` marks pre-existing rows `pass` when it first adds the columns. `error` videos are not retried.
+
 ## Where things live
 
 - Route definitions → `src/routes/videoRouters.js`

@@ -18,3 +18,7 @@ export const TRANSCODE_QUEUE_URL = process.env.TRANSCODE_QUEUE_URL;
 // Full URL of the queue the transcode service reports finished encodes to, as { videoId, codec, outputKey }
 // (one per output). src/sqs/incoming.js polls it and saves outputKey in that codec's column.
 export const TRANSCODE_COMPLETED_QUEUE_URL = process.env.TRANSCODE_COMPLETED_QUEUE_URL;
+
+// Full URL of the queue the moderation service reports verdicts to, as { job_id, verdict, ... }
+// (job_id is the videoId). src/sqs/incoming.js polls it and saves moderation_status.
+export const MODERATION_RESULTS_QUEUE_URL = process.env.MODERATION_RESULTS_QUEUE_URL;

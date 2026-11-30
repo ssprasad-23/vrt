@@ -1,5 +1,6 @@
 import { SendMessageCommand } from '@aws-sdk/client-sqs';
-import { sqsClient, TRANSCODE_COMPLETED_QUEUE_URL } from '../config/sqsConfig.js';
+import { sqsClient, TRANSCODE_COMPLETED_QUEUE_URL, MODERATION_JOBS_QUEUE_URL } from '../config/sqsConfig.js';
+import { MEDIA_BUCKET } from '../utility/s3.js';
 import { log } from '../utility/logger.js';
 
 // Tells the upload service one of a video's outputs finished encoding — sent once per output
@@ -29,5 +30,19 @@ export async function sendTranscodeFailed(videoId, reason) {
 
   const result = await sqsClient.send(command);
   log(`${videoId} SQS sent: transcode failed — ${reason}`);
+  return result.MessageId;
+}
+
+// Asks the moderation service to check a video's frames (keys in the media bucket). It reports
+// the verdict to the upload service with job_id = videoId. No fps: the frames are taken at random
+// times, so it couldn't work out timestamps.
+export async function sendModerationJob(videoId, keys) {
+  const command = new SendMessageCommand({
+    QueueUrl: MODERATION_JOBS_QUEUE_URL,
+    MessageBody: JSON.stringify({ job_id: videoId, bucket: MEDIA_BUCKET, keys }),
+  });
+
+  const result = await sqsClient.send(command);
+  log(`${videoId} SQS sent: moderation job (${keys.length} frames)`);
   return result.MessageId;
 }
