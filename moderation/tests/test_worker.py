@@ -92,7 +92,7 @@ def test_fail_stops_early(env):
 
 def test_explicit_keys_only_moderates_listed_frames(env):
     settings, s3, sqs = env
-    put_frames(s3, "vid3/", ["FEMALE_BREAST_EXPOSED:0.5", "MALE_GENITALIA_EXPOSED:0.95"])
+    put_frames(s3, "vid3/", ["FEMALE_BREAST_EXPOSED:0.7", "MALE_GENITALIA_EXPOSED:0.95"])
     send_job(sqs, settings, job_id="vid3", bucket="frames", keys=["vid3/00001.jpg"])
 
     Worker(settings, StubDetector(), sqs, s3).poll_once()

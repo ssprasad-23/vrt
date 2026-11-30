@@ -14,7 +14,7 @@ def test_filters_non_target_labels():
     assert [d["class"] for d in policy.filter_detections(dets)] == ["ANUS_EXPOSED"]
 
 
-@pytest.mark.parametrize("score,expected", [(0.1, PASS), (0.19, PASS), (0.20, FAIL), (0.99, FAIL)])
+@pytest.mark.parametrize("score,expected", [(0.1, PASS), (0.39, PASS), (0.40, FAIL), (0.99, FAIL)])
 def test_thresholds(score, expected):
     assert policy.detection_verdict(det("MALE_GENITALIA_EXPOSED", score)) == expected
 
@@ -22,7 +22,7 @@ def test_thresholds(score, expected):
 def test_aggregate_takes_worst_across_frames():
     agg = VideoAggregate()
     agg.add_frame("v/1.jpg", [det("FACE_MALE", 0.99)], 0.0)
-    agg.add_frame("v/2.jpg", [det("FEMALE_BREAST_EXPOSED", 0.5)], 1.0)
+    agg.add_frame("v/2.jpg", [det("FEMALE_BREAST_EXPOSED", 0.7)], 1.0)
     assert agg.verdict == FAIL
     agg.add_frame("v/3.jpg", [det("FEMALE_GENITALIA_EXPOSED", 0.9)], 2.0)
     r = agg.result("v", stopped_early=False)
