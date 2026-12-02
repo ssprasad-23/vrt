@@ -74,6 +74,13 @@ export function validateLogin({ username, password }) {
   return null;
 }
 
+export function validateDeleteAccount({ password }) {
+  if (typeof password !== 'string' || password.length === 0) {
+    return 'password is required';
+  }
+  return null;
+}
+
 // Shared by signup and password reset so both enforce the same rules
 function validatePassword(password) {
   if (password.length < PASSWORD_MIN_LENGTH) {

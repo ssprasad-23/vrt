@@ -31,7 +31,7 @@ The app only ever talks to the **gateway** (plus MinIO directly for the upload i
 
 | Service | Port | What it does | Owns |
 |---|---|---|---|
-| [`gateway`](gateway) | 8080 | Single entry point. Proxies `/auth/*` → auth, `/videos/*` → upload, `/feed` and `/blocks/*` → feed. Verifies JWTs for `/videos`, `/feed` and `/blocks`. Per-IP rate limits on password reset. | — |
+| [`gateway`](gateway) | 8080 | Single entry point. Proxies `/auth/*` → auth, `/videos/*` → upload, `/feed` and `/blocks/*` → feed. Verifies JWTs for `/videos`, `/feed` and `/blocks`. Per-IP rate limits on password reset and account deletion. | — |
 | [`auth`](auth) | 3000 | Signup, login, refresh-token rotation, logout, password reset by emailed 6-digit code. | `users`, `refresh_tokens`, `password_reset_codes` |
 | [`upload`](upload) | 3001 | Issues presigned upload URLs, confirms uploads, queues transcode jobs, records finished encodes, upload status. | `videos` |
 | [`transcode`](transcode) | — | Headless SQS worker. Downloads the original, checks it (≤ 60s), extracts preview frames, encodes H.264 then AV1 with ffmpeg, uploads to `media`, reports back. | `transcode_jobs` |
@@ -60,6 +60,8 @@ Password reset limits:
 | Codes sent to one account | 1 per 60 seconds, 5 per hour (extra requests are silently ignored) | auth |
 | `forgotPassword` requests per IP | 5 per 15 minutes, then `429` | gateway |
 | `verifyResetCode` / `resetPassword` requests per IP | 10 per 15 minutes each, then `429` | gateway |
+
+- **Account deletion** (⋮ menu → Delete Account, asks for the password): `POST /auth/deleteAccount` checks the password, has `upload` delete the user's videos, files and reports, then deletes the user. It refuses while a video is processing, and is limited to 5 requests per IP per 15 minutes. `feed`'s block rows aren't removed yet.
 
 Details: [`auth/AUTH_FLOW.md`](auth/AUTH_FLOW.md).
 
@@ -147,8 +149,8 @@ Each service reads its own `.env` (gitignored; there are no `.env.example` files
 | Service | Variables |
 |---|---|
 | `gateway` | `PORT=8080`, `ACCESS_TOKEN_SECRET` (same as auth), `GATEWAY_SECRET` (same as upload and feed), `AUTH_SERVICE_URL`, `UPLOAD_SERVICE_URL`, `FEED_SERVICE_URL` |
-| `auth` | `PORT=3000`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_DATABASE`, `ACCESS_TOKEN_SECRET`, `RESET_CODE_SECRET`; optional `ACCESS_TOKEN_EXPIRY` (15m), `REFRESH_TOKEN_TTL_DAYS` (30), `RESEND_API_KEY`, `RESEND_FROM` |
-| `upload` | `PORT=3001`, `DB_*`, `GATEWAY_SECRET`, `S3_ENDPOINT=http://localhost:9000`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME=original`, `SQS_ENDPOINT=http://localhost:9324`, `TRANSCODE_QUEUE_URL`, `TRANSCODE_COMPLETED_QUEUE_URL`, `MODERATION_RESULTS_QUEUE_URL`; optional `MAX_UPLOAD_MB` (500), `UPLOAD_URL_EXPIRY_SECONDS` (900) |
+| `auth` | `PORT=3000`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_DATABASE`, `ACCESS_TOKEN_SECRET`, `RESET_CODE_SECRET`; optional `ACCESS_TOKEN_EXPIRY` (15m), `REFRESH_TOKEN_TTL_DAYS` (30), `RESEND_API_KEY`, `RESEND_FROM`; for account deletion `UPLOAD_SERVICE_URL`, `INTERNAL_SECRET` (same as upload) |
+| `upload` | `PORT=3001`, `DB_*`, `GATEWAY_SECRET`, `INTERNAL_SECRET` (same as auth), `S3_ENDPOINT=http://localhost:9000`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME=original`, `SQS_ENDPOINT=http://localhost:9324`, `TRANSCODE_QUEUE_URL`, `TRANSCODE_COMPLETED_QUEUE_URL`, `MODERATION_RESULTS_QUEUE_URL`; optional `MAX_UPLOAD_MB` (500), `UPLOAD_URL_EXPIRY_SECONDS` (900) |
 | `transcode` | `DB_*`, the same S3 and SQS variables as upload (except `MODERATION_RESULTS_QUEUE_URL`), plus `MODERATION_JOBS_QUEUE_URL`; optional `S3_MEDIA_BUCKET_NAME` (media), `TRANSCODE_MAX_ATTEMPTS` (3), `SQS_VISIBILITY_TIMEOUT` (300), `SQS_HEARTBEAT_INTERVAL` (60), `FFMPEG_PATH`, `FFPROBE_PATH`, `TRANSCODE_TMP_DIR` |
 | `feed` | `PORT=3003`, `DB_*`, `GATEWAY_SECRET`; optional `REDIS_URL` (redis://localhost:6379) |
 | `moderation` | Copy `moderation/.env.example` to `.env` and set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; run `npm run setup --prefix moderation` once (needs Python 3.13). See its [README](moderation/README.md). |

@@ -24,3 +24,6 @@ const limitTo = (limit, windowMinutes) => rateLimit({
 export const forgotPasswordLimiter = limitTo(5, 15)
 export const verifyResetCodeLimiter = limitTo(10, 15)
 export const resetPasswordLimiter = limitTo(10, 15)
+
+// also checks a password, so guesses are limited
+export const deleteAccountLimiter = limitTo(5, 15)
