@@ -44,9 +44,9 @@ const ForgotPasswordPage = ({navigation}) => {
           Enter your email and we'll send you a 6-digit code
         </Text>
 
-        <View className="w-full bg-[#1c1c1e] rounded-2xl px-6 py-8 border border-white/10">
+        <View className="w-full">
           <TextInput
-            className="w-full h-12 rounded-xl px-4 bg-[#2c2c2e] mb-6 text-white"
+            className="w-full h-12 rounded-xl px-4 bg-white/10 mb-6 text-white"
             placeholder="Email"
             placeholderTextColor="#8E8E93"
             autoCapitalize="none"

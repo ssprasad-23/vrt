@@ -60,9 +60,9 @@ const VerifyCodePage = ({navigation, route}) => {
           We sent a 6-digit code to {email}. It expires in 10 minutes.
         </Text>
 
-        <View className="w-full bg-[#1c1c1e] rounded-2xl px-6 py-8 border border-white/10">
+        <View className="w-full">
           <TextInput
-            className="w-full h-14 rounded-xl px-4 bg-[#2c2c2e] mb-6 text-white text-2xl text-center tracking-[8px]"
+            className="w-full h-14 rounded-xl px-4 bg-white/10 mb-6 text-white text-2xl text-center tracking-[8px]"
             placeholder="000000"
             placeholderTextColor="#8E8E93"
             keyboardType="number-pad"
