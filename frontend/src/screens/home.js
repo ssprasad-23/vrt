@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
-import {View, FlatList, useWindowDimensions, StatusBar, TouchableOpacity, Text, StyleSheet, Modal, Pressable, ActivityIndicator, RefreshControl, Alert} from "react-native";
+import {View, FlatList, useWindowDimensions, StatusBar, TouchableOpacity, Text, StyleSheet, Modal, Pressable, ActivityIndicator, RefreshControl, Alert, TextInput, KeyboardAvoidingView, Platform} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIsFocused } from "@react-navigation/native";
 import Post from "../components/Post";
@@ -7,6 +7,7 @@ import apiClient from "../api/client";
 import {fetchFeed, toPost} from "../api/feed";
 import {blockUser, takeFeedStale} from "../api/blocks";
 import {reportVideo} from "../api/videos";
+import {deleteAccount} from "../api/account";
 import {getErrorMessage} from "../api/errors";
 import {useAuth} from "../context/AuthContext";
 import {stopTrackingUploads} from "../api/uploadStatus";
@@ -35,6 +36,12 @@ const Home = ({navigation}) => {
   const [reportVideoId, setReportVideoId] = useState(null);
   const [reportReason, setReportReason] = useState(null);
   const [reportSending, setReportSending] = useState(false);
+  // the Delete Account panel, where the password is typed to confirm
+  const [deleteVisible, setDeleteVisible] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteSending, setDeleteSending] = useState(false);
+  // shown under the password field, e.g. "Incorrect password"
+  const [deleteError, setDeleteError] = useState(null);
   const {setAccessToken} = useAuth();
   // pause the feed while another screen (e.g. the Upload modal) is on top
   const isFocused = useIsFocused();
@@ -184,6 +191,59 @@ const Home = ({navigation}) => {
         },
       ],
     );
+  };
+
+  const handleDeleteAccount = () => {
+    setMenuVisible(false);
+    setDeletePassword('');
+    setDeleteError(null);
+    setDeleteVisible(true);
+  };
+
+  // also clears the typed password, so it isn't kept around; can't be closed while sending
+  const closeDeleteAccount = () => {
+    if (deleteSending) return;
+    setDeleteVisible(false);
+    setDeletePassword('');
+    setDeleteError(null);
+  };
+
+  const handleDeletePasswordChange = text => {
+    setDeletePassword(text);
+    setDeleteError(null);
+  };
+
+  // Sends the password to auth, which deletes the account and all its videos.
+  const handleConfirmDeleteAccount = async () => {
+    if (!deletePassword || deleteSending) return;
+    setDeleteSending(true);
+    setDeleteError(null);
+    try {
+      await deleteAccount(deletePassword);
+    } catch (err) {
+      setDeleteSending(false);
+      if (err?.response?.status === 400) {
+        // wrong password: let them retype it
+        setDeleteError(getErrorMessage(err));
+        return;
+      }
+      // e.g. a video is still processing, or auth couldn't finish: the account is still there
+      setDeleteVisible(false);
+      setDeletePassword('');
+      Alert.alert('Could not delete account', getErrorMessage(err));
+      return;
+    }
+    // deleted: same as logging out, then say so on the login screen
+    setDeleteVisible(false);
+    setDeletePassword('');
+    setDeleteSending(false);
+    setAccessToken(null);
+    stopTrackingUploads();
+    navigation.reset({
+      index: 0,
+      routes: [{name: 'LoginPage'}],
+    });
+    Alert.alert('Account deleted', 'Your account and all your videos have been deleted.');
   };
 
   const handleReport = () => {
@@ -347,6 +407,10 @@ const Home = ({navigation}) => {
                 <View style={styles.menuDivider} />
               </>
             )}
+            <TouchableOpacity style={styles.menuItem} onPress={handleDeleteAccount} activeOpacity={0.7}>
+              <Text style={styles.menuItemText}>Delete Account</Text>
+            </TouchableOpacity>
+            <View style={styles.menuDivider} />
             <TouchableOpacity style={styles.menuItem} onPress={handleLogout} activeOpacity={0.7}>
               <Text style={styles.menuItemText}>Log Out</Text>
             </TouchableOpacity>
@@ -404,6 +468,59 @@ const Home = ({navigation}) => {
             </View>
           </View>
         </Pressable>
+      </Modal>
+
+      <Modal
+        visible={deleteVisible}
+        transparent
+        animationType="fade"
+        supportedOrientations={['portrait', 'landscape']}
+        onRequestClose={closeDeleteAccount}>
+        {/* keeps the panel above the keyboard */}
+        <KeyboardAvoidingView style={styles.keyboardAvoider} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <Pressable style={[styles.menuOverlay, styles.reportOverlay]} onPress={closeDeleteAccount}>
+            <View style={styles.reportPanel} onStartShouldSetResponder={() => true}>
+              <Text style={styles.reportTitle}>Delete account?</Text>
+              <Text style={styles.deleteMessage}>
+                Your account and all your videos will be permanently deleted. Enter your password to confirm.
+              </Text>
+              <TextInput
+                style={styles.passwordInput}
+                value={deletePassword}
+                onChangeText={handleDeletePasswordChange}
+                editable={!deleteSending}
+                placeholder="Password"
+                placeholderTextColor="rgba(255,255,255,0.5)"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="password"
+                accessibilityLabel="Password"
+              />
+              {deleteError && <Text style={styles.deleteError}>{deleteError}</Text>}
+              <View style={styles.reportButtons}>
+                <TouchableOpacity
+                  style={styles.reportButton}
+                  onPress={closeDeleteAccount}
+                  disabled={deleteSending}
+                  activeOpacity={0.7}>
+                  <Text style={styles.menuItemText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.reportButton, styles.reportSendButton, !deletePassword && styles.reportSendDisabled]}
+                  onPress={handleConfirmDeleteAccount}
+                  disabled={!deletePassword || deleteSending}
+                  activeOpacity={0.7}>
+                  {deleteSending ? (
+                    <ActivityIndicator color="#fff" size="small" />
+                  ) : (
+                    <Text style={styles.menuItemText}>Delete</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -588,6 +705,32 @@ const styles = StyleSheet.create({
   },
   reportSendDisabled: {
     opacity: 0.4,
+  },
+  // Delete Account panel: reuses the report panel's card and buttons
+  keyboardAvoider: {
+    flex: 1,
+  },
+  deleteMessage: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 14,
+    paddingHorizontal: 18,
+    paddingBottom: 12,
+  },
+  deleteError: {
+    color: '#FF3B30',
+    fontSize: 13,
+    marginHorizontal: 18,
+    marginTop: 6,
+  },
+  passwordInput: {
+    color: '#fff',
+    fontSize: 14,
+    marginHorizontal: 18,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
 });
 

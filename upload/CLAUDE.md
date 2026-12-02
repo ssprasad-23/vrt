@@ -49,6 +49,8 @@ One of the services in this monorepo (see `../README.md`). Identity comes from `
 
 **Report a video** (`POST /videos/:id/report`, protected): `reportVideo` → `400` unless `reason` is `sexual` / `child_safety` / `hate_harassment_violence` → `404` if the video is missing or not `ready` → `400` for your own video → `addVideoReport` (`videoModels.js`, `INSERT ... ON CONFLICT DO NOTHING`) → `201`, or `200` "already reported" on a repeat. `video_reports` (`src/data/videoReportsTable.sql`, `PRIMARY KEY (video_id, reporter_id)`, `video_id` references `videos` with `ON DELETE CASCADE`) is created by `initDb()` on every boot (`IF NOT EXISTS`). Reports are only recorded: nothing hides a reported video yet.
 
+**Delete a user's data** (`DELETE /internal/users/:userId`, service-to-service): `requireInternalSecret` (`x-internal-secret` = `INTERNAL_SECRET`, else `403`) → `deleteUserData` → `409` and nothing deleted if `hasProcessingVideos` (`uploaded`; `pending` within the upload link's lifetime; or `ready` without AV1 for under 30 minutes) → for each video, `deleteVideoObjects` **then** `deleteVideoById` (so a failure can be retried) → `deleteReportsByUser` → `200`. Called by `auth` on account deletion; the gateway doesn't proxy it.
+
 Full step-by-step tables live in `UPLOAD_FLOW.md`.
 
 ## Event/message contracts
@@ -69,11 +71,12 @@ Full step-by-step tables live in `UPLOAD_FLOW.md`.
 - SQS client config → `src/config/sqsConfig.js`; sending transcode jobs → `src/sqs/outgoing.js`; receiving finished encodes → `src/sqs/incoming.js`
 - Table creation on startup → `src/data/createTable.js`, SQL in `src/data/videosTable.sql` and `src/data/videoReportsTable.sql`
 - Trust-the-gateway auth middleware (checks `x-gateway-secret`, reads identity off `x-user-id`) → `src/middleware/authenticate.js`
+- Service-to-service secret check → `src/middleware/requireInternalSecret.js`
 - Server bootstrap, DB health check, global error handler → `server.js`
 
 ## Local dev / run instructions
 
-Requires a running PostgreSQL instance, a local S3-compatible store (MinIO), and a `.env` file with: `DB_USER`, `DB_HOST`, `DB_DATABASE`, `DB_PORT`, `PORT`, `GATEWAY_SECRET` (must match the `gateway` service), plus `S3_ENDPOINT`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME` (optionally `UPLOAD_URL_EXPIRY_SECONDS`, default 900, and `S3_MEDIA_BUCKET_NAME`, default `media`, which `DELETE /videos/:id` also clears) for `src/utility/s3.js`, plus `TRANSCODE_QUEUE_URL` and `SQS_ENDPOINT` (ElasticMQ locally) for queuing transcode jobs — without `TRANSCODE_QUEUE_URL`, `/complete` returns 500 and the video stays `pending`. Then:
+Requires a running PostgreSQL instance, a local S3-compatible store (MinIO), and a `.env` file with: `DB_USER`, `DB_HOST`, `DB_DATABASE`, `DB_PORT`, `PORT`, `GATEWAY_SECRET` (must match the `gateway` service), `INTERNAL_SECRET` (must match `auth`), plus `S3_ENDPOINT`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME` (optionally `UPLOAD_URL_EXPIRY_SECONDS`, default 900, and `S3_MEDIA_BUCKET_NAME`, default `media`, which `DELETE /videos/:id` also clears) for `src/utility/s3.js`, plus `TRANSCODE_QUEUE_URL` and `SQS_ENDPOINT` (ElasticMQ locally) for queuing transcode jobs — without `TRANSCODE_QUEUE_URL`, `/complete` returns 500 and the video stays `pending`. Then:
 
 ```bash
 npm start        # run server

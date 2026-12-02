@@ -14,7 +14,9 @@ import {
     claimResetCodeAttempt,
     markResetCodeVerified,
     resetPasswordWithToken,
-    deleteOldResetCodes } from "../models/authModels.js"
+    deleteOldResetCodes,
+    verifyUserPassword,
+    deleteUserById } from "../models/authModels.js"
 import { generateAccessToken,
          generateRefreshToken,
          hashRefreshToken,
@@ -25,13 +27,15 @@ import { generateAccessToken,
          resetCodeMatches,
          resetExpiresAt } from '../utility/tokens.js';
 import { sendResetCodeEmail } from "../utility/email.js"
+import { deleteUploadData } from "../utility/uploadClient.js"
 import { log, logError } from "../utility/logger.js"
 import { validateSignup,
          validateLogin,
          normalizePhone,
          validateForgotPassword,
          validateVerifyResetCode,
-         validateResetPassword } from "../utility/validation.js"
+         validateResetPassword,
+         validateDeleteAccount } from "../utility/validation.js"
 
 
 //Standardise response function
@@ -250,6 +254,45 @@ export const resetPassword = async (req, res, next) => {
         }
         log("Password reset")
         handleResponse(res, 200, "Password updated. Please log in with your new password.")
+    } catch (err) {
+        next(err)
+    }
+}
+
+
+// delete account — checks the password, has upload remove the user's videos, then deletes the
+// user. If upload fails, the account is left working so the user can try again.
+export const deleteAccount = async (req, res, next) => {
+    const invalid = validateDeleteAccount(req.body ?? {})
+    if (invalid) {
+        return handleResponse(res, 400, invalid)
+    }
+    // from the verified token only, never the request body
+    const userId = Number(req.user.sub)
+    try {
+        // 400 rather than 401/403, which the app treats as an expired access token
+        if (!await verifyUserPassword(userId, req.body.password)) {
+            return handleResponse(res, 400, "Incorrect password")
+        }
+
+        let uploadStatus
+        try {
+            uploadStatus = await deleteUploadData(userId)
+        } catch (err) {
+            logError(`Account deletion: could not reach upload for user ${userId}:`, err.message)
+        }
+        if (uploadStatus === 409) {
+            return handleResponse(res, 409, "A video is still processing. Try again shortly.")
+        }
+        if (uploadStatus !== 200) {
+            if (uploadStatus) logError(`Account deletion: upload answered ${uploadStatus} for user ${userId}`)
+            return handleResponse(res, 502, "Could not delete your account. Please try again.")
+        }
+
+        await deleteUserById(userId)
+        clearRefreshCookie(res)
+        log(`Account deleted for user ${userId}`)
+        handleResponse(res, 200, "Account deleted")
     } catch (err) {
         next(err)
     }

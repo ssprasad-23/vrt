@@ -6,8 +6,10 @@ import {
     logoutController,
     forgotPassword,
     verifyResetCode,
-    resetPassword
+    resetPassword,
+    deleteAccount
 } from "../controller/authController.js"
+import { authenticate } from "../middleware/authenticate.js"
 
 const router = express.Router()
 
@@ -18,6 +20,7 @@ router.post('/logout', logoutController);
 router.post('/forgotPassword', forgotPassword);
 router.post('/verifyResetCode', verifyResetCode);
 router.post('/resetPassword', resetPassword);
+router.post('/deleteAccount', authenticate, deleteAccount);
 
 
 export default router

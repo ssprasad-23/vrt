@@ -1,8 +1,9 @@
-import { createVideoService, findVideoById, findVideosByUser, deleteVideoById, markVideoUploaded, markVideoFailed, addVideoReport } from "../models/videoModels.js"
-import { buildVideoKey, generateUploadUrl, getUploadedSize, deleteUploadedObject, deleteVideoObjects } from '../utility/s3.js';
+import { createVideoService, findVideoById, findVideosByUser, deleteVideoById, markVideoUploaded, markVideoFailed, addVideoReport, findAllVideoIdsByUser, hasProcessingVideos, deleteReportsByUser } from "../models/videoModels.js"
+import { buildVideoKey, generateUploadUrl, getUploadedSize, deleteUploadedObject, deleteVideoObjects, UPLOAD_URL_EXPIRY_SECONDS } from '../utility/s3.js';
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, MAX_VIDEO_DURATION_SECONDS } from '../config/uploadLimits.js';
 import { generateVideoId } from '../utility/videoId.js';
 import { sendTranscodeJob } from '../sqs/outgoing.js';
+import { log } from '../utility/logger.js';
 
 //Standardise response function
 const handleResponse = (res, status, message, data=null) => {
@@ -209,6 +210,33 @@ export const reportVideo = async (req, res, next) => {
         const added = await addVideoReport(video.video_id, req.user.userId, reason)
         if (added) return handleResponse(res, 201, "Video reported", { videoId: video.video_id })
         handleResponse(res, 200, "Video already reported", { videoId: video.video_id })
+    } catch (err) {
+        next(err)
+    }
+}
+
+
+// DELETE /internal/users/:userId — called by auth when an account is deleted: removes all of the
+// user's videos (files and rows) and the reports they made. Deletes nothing (409) while anything
+// is processing. Files go before each row, so after a failure the remaining rows show what's left
+// and calling again finishes the job. Succeeds when there's nothing to delete.
+export const deleteUserData = async (req, res, next) => {
+    const userId = Number(req.params.userId)
+    if (!Number.isInteger(userId) || userId < 1 || userId > 2147483647) {
+        return handleResponse(res, 400, "Invalid user id")
+    }
+    try {
+        if (await hasProcessingVideos(userId, UPLOAD_URL_EXPIRY_SECONDS)) {
+            return handleResponse(res, 409, "A video is still processing")
+        }
+        const videoIds = await findAllVideoIdsByUser(userId)
+        for (const videoId of videoIds) {
+            await deleteVideoObjects(videoId)
+            await deleteVideoById(videoId)
+        }
+        await deleteReportsByUser(userId)
+        log(`Deleted ${videoIds.length} videos and the reports of user ${userId}`)
+        handleResponse(res, 200, "User data deleted", { videosDeleted: videoIds.length })
     } catch (err) {
         next(err)
     }

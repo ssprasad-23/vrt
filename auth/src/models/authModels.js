@@ -202,3 +202,15 @@ export async function findUserById(userId) {
   const { password: _password, ...safeUser } = user;
   return safeUser;
 }
+
+// For actions that ask a logged-in user to retype their password. False for an unknown user.
+export async function verifyUserPassword(userId, password) {
+  const result = await pool.query('SELECT password FROM users WHERE user_id = $1', [userId]);
+  const user = result.rows[0];
+  return Boolean(user) && bcrypt.compare(password, user.password);
+}
+
+// refresh_tokens and password_reset_codes rows go with it (ON DELETE CASCADE).
+export async function deleteUserById(userId) {
+  await pool.query('DELETE FROM users WHERE user_id = $1', [userId]);
+}

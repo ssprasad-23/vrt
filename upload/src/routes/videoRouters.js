@@ -1,6 +1,7 @@
 import express from "express"
 import { authenticate } from "../middleware/authenticate.js"
-import { initUpload, completeUpload, getVideoStatus, listMyVideos, deleteVideo, reportVideo } from "../controller/videoController.js"
+import { requireInternalSecret } from "../middleware/requireInternalSecret.js"
+import { initUpload, completeUpload, getVideoStatus, listMyVideos, deleteVideo, reportVideo, deleteUserData } from "../controller/videoController.js"
 
 const router = express.Router()
 
@@ -17,5 +18,8 @@ router.post("/videos/:id/complete", authenticate, completeUpload)
 router.get("/videos/:id", authenticate, getVideoStatus)
 router.delete("/videos/:id", authenticate, deleteVideo)
 router.post("/videos/:id/report", authenticate, reportVideo)
+
+// Service-to-service only (not proxied by the gateway): auth removes a deleted account's data
+router.delete("/internal/users/:userId", requireInternalSecret, deleteUserData)
 
 export default router

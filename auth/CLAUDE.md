@@ -15,7 +15,7 @@ No test runner is configured (`npm test` is a placeholder that exits with an err
 
 Express 5 REST API using ES modules (`"type": "module"` — use `import`/`export` throughout).
 
-**Request flow**: `server.js` → `src/routes/authRouters.js` → `src/controller/authController.js` → `src/models/authModels.js` → `src/config/configDB.js` (the shared `pg.Pool`). Routes are mounted at `/` in `server.js`, so paths are defined by the router itself (currently `POST /userSignUp`, `POST /userLogin`, `POST /refreshToken`, `POST /logout`, `POST /forgotPassword`, `POST /verifyResetCode`, `POST /resetPassword`).
+**Request flow**: `server.js` → `src/routes/authRouters.js` → `src/controller/authController.js` → `src/models/authModels.js` → `src/config/configDB.js` (the shared `pg.Pool`). Routes are mounted at `/` in `server.js`, so paths are defined by the router itself (currently `POST /userSignUp`, `POST /userLogin`, `POST /refreshToken`, `POST /logout`, `POST /forgotPassword`, `POST /verifyResetCode`, `POST /resetPassword`, `POST /deleteAccount`).
 
 **Startup sequence** (`server.js`): verifies DB connectivity with `SELECT 1`, calls `initDb()` (`src/data/createTable.js`) to create the `users`, `refresh_tokens` and `password_reset_codes` tables if absent (it first refuses to start without `RESET_CODE_SECRET`), then starts the HTTP server. A centralized error-handling middleware (last `app.use` in `server.js`) catches anything passed to `next(err)` from controllers and responds with a generic 500.
 
@@ -43,11 +43,13 @@ One of the services in this monorepo (see `../README.md`); clients reach it thro
 
 **Password reset** (`POST /forgotPassword` → `/verifyResetCode` → `/resetPassword`): a 6-digit code (stored as an HMAC keyed with `RESET_CODE_SECRET`, 10-minute expiry, 5 guesses) is emailed via Resend (`src/utility/email.js`; with no `RESEND_API_KEY` it's logged instead). `forgotPassword` always answers `200` so it can't be used to discover accounts, and silently skips sending inside a 60s cooldown or past 5 codes/hour per user. A correct code is exchanged for a one-time reset token (SHA-256 stored, 10 minutes), which `resetPassword` uses to set the new password and delete all the user's refresh tokens in one transaction. Per-IP limits are in the gateway.
 
+**Delete account** (`POST /deleteAccount`, bearer token, `{ password }`): `authenticate` → `deleteAccount` → `verifyUserPassword` (`400 Incorrect password`, deliberately not 401/403) → `deleteUploadData` (`src/utility/uploadClient.js`: `DELETE {UPLOAD_SERVICE_URL}/internal/users/:userId` with `X-Internal-Secret`, 25s timeout) → on `200`, `deleteUserById` (tokens and reset codes cascade) and the cookie is cleared. A video still processing → `409`; upload unreachable or failing → `502`; the account is kept either way, so the user can retry. `feed`'s block rows aren't removed yet. An access token issued earlier stays valid for up to 15 minutes.
+
 Full step-by-step tables (including logout and password reset) live in `AUTH_FLOW.md`.
 
 ## Event/message contracts
 
-None — this repo has no message queue or pub/sub broker (no Kafka/RabbitMQ/Redis pub-sub deps in `package.json`). All communication is synchronous HTTP request/response.
+No queues. `auth` calls `upload` over HTTP when an account is deleted (see above). Otherwise this repo has no message queue or pub/sub broker (no Kafka/RabbitMQ/Redis pub-sub deps in `package.json`). All communication is synchronous HTTP request/response.
 
 ## Where things live
 
@@ -58,12 +60,13 @@ None — this repo has no message queue or pub/sub broker (no Kafka/RabbitMQ/Red
 - DB connection pool → `src/config/configDB.js`
 - Table creation on startup → `src/data/createTable.js`, SQL in `src/data/userTable.sql`, `src/data/refreshTokenTable.sql` and `src/data/passwordResetCodeTable.sql`
 - Access-token JWT signing/verification, refresh-token generation/hashing, TTLs → `src/utility/tokens.js`
-- Bearer-token auth middleware (not yet wired to any route) → `src/middleware/authenticate.js`
+- Bearer-token auth middleware (used by `/deleteAccount`) → `src/middleware/authenticate.js`
+- Calls to the upload service → `src/utility/uploadClient.js`
 - Server bootstrap, DB health check, global error handler → `server.js`
 
 ## Local dev / run instructions
 
-Requires a running PostgreSQL instance and a `.env` file with: `DB_USER`, `DB_HOST`, `DB_DATABASE`, `DB_PORT`, `PORT`, `ACCESS_TOKEN_SECRET` (optionally `ACCESS_TOKEN_EXPIRY`, default `15m`, and `REFRESH_TOKEN_TTL_DAYS`, default `30`; refresh tokens are random, so there's no refresh secret), `RESET_CODE_SECRET` (any long random string, required), and for emailing reset codes `RESEND_API_KEY` + `RESEND_FROM` (a sender on a domain verified in Resend; `onboarding@resend.dev` only delivers to the Resend account's own email). Then:
+Requires a running PostgreSQL instance and a `.env` file with: `DB_USER`, `DB_HOST`, `DB_DATABASE`, `DB_PORT`, `PORT`, `ACCESS_TOKEN_SECRET` (optionally `ACCESS_TOKEN_EXPIRY`, default `15m`, and `REFRESH_TOKEN_TTL_DAYS`, default `30`; refresh tokens are random, so there's no refresh secret), `RESET_CODE_SECRET` (any long random string, required), and for emailing reset codes `RESEND_API_KEY` + `RESEND_FROM` (a sender on a domain verified in Resend; `onboarding@resend.dev` only delivers to the Resend account's own email), and for account deletion `UPLOAD_SERVICE_URL` + `INTERNAL_SECRET` (must match `upload`). Then:
 
 ```bash
 npm start        # run server

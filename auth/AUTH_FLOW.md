@@ -68,7 +68,21 @@ Every refresh token is single-use. Used rows are kept until they expire so a rep
 
 Per-IP limits on these three endpoints are applied in the gateway (`gateway/src/middleware/rateLimit.js`). Access tokens already issued stay valid until they expire (15m).
 
+## Delete account — `POST /deleteAccount`
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Client | `POST /deleteAccount { password }` with `Authorization: Bearer <access token>` |
+| 2 | `authenticate` | No token → `401`; invalid or expired → `403` |
+| 3 | Controller | Missing or wrong password → `400` |
+| 4 | `uploadClient.js` | Asks `upload` to delete the user's videos and reports |
+| 5 | Controller | Video still processing → `409`; upload unreachable or failing → `502`. The account is kept |
+| 6 | `authModels.js` | `deleteUserById()`; refresh tokens and reset codes cascade |
+| 7 | Controller | Clears the cookie, `200 Account deleted` |
+
+Rate limited per IP in the gateway (5 per 15 minutes).
+
 ## Notes
 
-- No route currently uses `verifyAccessToken` from `tokens.js` — the gateway verifies access tokens; `src/middleware/` isn't wired to any route.
+- Only `/deleteAccount` verifies the access token in `auth` (`src/middleware/authenticate.js`), because the gateway doesn't check tokens on `/auth/*`.
 - `deleteAllRefreshTokensForUser` ("log out everywhere") exists but no route calls it yet (password reset does the same delete inside its own transaction).

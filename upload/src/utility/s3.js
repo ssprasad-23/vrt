@@ -15,7 +15,7 @@ const s3 = new S3Client({
 // Public bucket the transcode service writes encodes and preview frames to (same env var as transcode).
 const MEDIA_BUCKET = process.env.S3_MEDIA_BUCKET_NAME || 'media';
 
-const UPLOAD_URL_EXPIRY_SECONDS = Number(process.env.UPLOAD_URL_EXPIRY_SECONDS) || 900; // 15 min
+export const UPLOAD_URL_EXPIRY_SECONDS = Number(process.env.UPLOAD_URL_EXPIRY_SECONDS) || 900; // 15 min
 
 //Builds the S3 object key for a video's original upload, one folder per video
 //(same layout as the media bucket's {videoId}/{videoId}_AV1_{N}_{size}MB.mp4): original bucket > {videoId}/{videoId}_original.mp4.

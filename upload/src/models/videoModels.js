@@ -109,3 +109,36 @@ export const setModerationResult = async (videoId, verdict, result) => {
     )
     return updated.rows[0]
 }
+
+// Every video id the user has, for account deletion (findVideosByUser stops at its limit).
+export const findAllVideoIdsByUser = async (userId) => {
+    const result = await pool.query('SELECT video_id FROM videos WHERE user_id = $1', [userId])
+    return result.rows.map(row => row.video_id)
+}
+
+// How long after upload a missing AV1 file still counts as "encoding". After that the encode is
+// taken to have failed for good.
+const AV1_WAIT_MINUTES = 30
+
+// True if the transcode service could still write files for one of the user's videos: it's
+// queued or encoding, its upload link is still usable, or AV1 may still be on the way.
+// Abandoned uploads and old videos without AV1 don't count.
+export const hasProcessingVideos = async (userId, uploadUrlExpirySeconds) => {
+    const result = await pool.query(
+        `SELECT EXISTS (
+            SELECT 1 FROM videos
+            WHERE user_id = $1 AND (
+                status = 'uploaded'
+                OR (status = 'pending' AND created_at > now() - make_interval(secs => $2))
+                OR (status = 'ready' AND av1_s3_key IS NULL AND uploaded_at > now() - make_interval(mins => $3))
+            )
+        ) AS processing`,
+        [userId, uploadUrlExpirySeconds, AV1_WAIT_MINUTES]
+    )
+    return result.rows[0].processing
+}
+
+// Removes the reports the user made. Reports on their own videos go with the videos.
+export const deleteReportsByUser = async (userId) => {
+    await pool.query('DELETE FROM video_reports WHERE reporter_id = $1', [userId])
+}

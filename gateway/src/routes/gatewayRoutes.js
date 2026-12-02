@@ -1,7 +1,7 @@
 import express from "express"
 import { createProxyMiddleware } from "http-proxy-middleware"
 import { authenticate } from "../middleware/authenticate.js"
-import { forgotPasswordLimiter, verifyResetCodeLimiter, resetPasswordLimiter } from "../middleware/rateLimit.js"
+import { forgotPasswordLimiter, verifyResetCodeLimiter, resetPasswordLimiter, deleteAccountLimiter } from "../middleware/rateLimit.js"
 import { attachProxyHeaders } from "../utility/proxyHeaders.js"
 import { SERVICE_TARGETS } from "../config/services.js"
 
@@ -19,6 +19,8 @@ const router = express.Router()
 router.post("/auth/forgotPassword", forgotPasswordLimiter)
 router.post("/auth/verifyResetCode", verifyResetCodeLimiter)
 router.post("/auth/resetPassword", resetPasswordLimiter)
+// auth checks the access token itself on this one
+router.post("/auth/deleteAccount", deleteAccountLimiter)
 router.use("/auth", createProxyMiddleware({
     target: SERVICE_TARGETS.auth,
     changeOrigin: true,
